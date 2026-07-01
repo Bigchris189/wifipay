@@ -64,6 +64,7 @@ function ownerKeyboard() {
   return Markup.keyboard([
     ['📊 My Dashboard', '⚙️ My Plans'],
     ['🔗 My Bot Link', '❓ Help'],
+    ['🔧 Setup Mikrotik'],
   ]).resize();
 }
 
@@ -71,6 +72,14 @@ bot.hears('📊 My Dashboard', (ctx) => showOwnerDashboard(ctx));
 bot.hears('⚙️ My Plans', (ctx) => showOwnerPlans(ctx));
 bot.hears('🔗 My Bot Link', (ctx) => showOwnerLink(ctx));
 bot.hears('❓ Help', (ctx) => showHelp(ctx));
+
+bot.hears('🔧 Setup Mikrotik', (ctx) => {
+  const biz = db.getBusinessByOwner(ctx.from.id);
+  if (!biz) return ctx.reply('You have no business registered yet. Tap /start to register.');
+
+  state[ctx.from.id] = { step: 'MIKROTIK_HOST', businessId: biz.id };
+  ctx.reply('🌐 Enter your Mikrotik router IP address (host):', Markup.forceReply().selective());
+});
 
 function showOwnerDashboard(ctx) {
   const biz = db.getBusinessByOwner(ctx.from.id);
@@ -314,7 +323,30 @@ bot.on('text', async (ctx) => {
   if (!current || text.startsWith('/')) return;
 
   // ── Owner registration: business name ──────────────────────────────────────
-  if (current.step === 'REGISTER_NAME') {
+  // — Mikrotik setup: host —
+  if (current.step === 'MIKROTIK_HOST') {
+    state[userId] = { ...current, step: 'MIKROTIK_USER', mikrotikHost: text };
+    return ctx.reply('👤 Enter the Mikrotik router username:', Markup.forceReply().selective());
+  }
+
+  // — Mikrotik setup: username —
+  if (current.step === 'MIKROTIK_USER') {
+    state[userId] = { ...current, step: 'MIKROTIK_PASS', mikrotikUser: text };
+    return ctx.reply('🔑 Enter the Mikrotik router password:', Markup.forceReply().selective());
+  }
+
+  // — Mikrotik setup: password + save —
+  if (current.step === 'MIKROTIK_PASS') {
+    db.updateBusiness(current.businessId, {
+      mikrotikHost: current.mikrotikHost,
+      mikrotikUser: current.mikrotikUser,
+      mikrotikPass: text,
+      mikrotikEnabled: true,
+    });
+    delete state[userId];
+    return ctx.reply('✅ Mikrotik connected! Vouchers will now be created automatically on your router.');
+  }
+if (current.step === 'REGISTER_NAME') {
     const biz = db.createBusiness({ ownerTelegramId: userId, businessName: text });
     state[userId] = { step: 'BANK_NAME', businessId: biz.id };
     return ctx.replyWithMarkdown(
